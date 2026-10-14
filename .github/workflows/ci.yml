@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint Python (ruff)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install ruff
+        run: python -m pip install ruff==0.17.6
+      - name: ruff
+        run: ruff check .
+
+  build-and-test:
+    # Unit tests and the real-socket integration tests with three compilers.
+    # -Werror: any compiler warning fails the build.
+    name: Build and test (${{ matrix.cxx }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, g++-14, clang++-18]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Compiler version
+        run: ${{ matrix.cxx }} --version
+      - name: Build and run all tests
+        run: make CXX=${{ matrix.cxx }} EXTRA_CXXFLAGS=-Werror test
+
+  sanitizers:
+    # AddressSanitizer + UndefinedBehaviorSanitizer, and ThreadSanitizer: unit tests and
+    # integration tests against the instrumented server. A report fails the run.
+    name: ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [asan-test, tsan-test]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Lower the address-space randomization (sanitizer runtimes can crash otherwise)
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+      - name: Build and run
+        run: make ${{ matrix.target }}
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: docker build -t kvserver:ci .
+      - name: Start the container and run the smoke test
+        run: |
+          docker run -d --name kv -p 7878:7878 kvserver:ci
+          python3 tools/smoke.py --host 127.0.0.1 --port 7878 --wait 20 || { docker logs kv; exit 1; }
+      - name: The container stops cleanly on SIGTERM (docker stop)
+        run: |
+          docker stop kv
+          test "$(docker inspect --format '{{.State.ExitCode}}' kv)" = "0"
+          docker logs kv

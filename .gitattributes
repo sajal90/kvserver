@@ -1,0 +1,11 @@
+# Keep LF line endings on every OS (the tests compare exact bytes; shell tooling breaks on CRLF).
+* text=auto
+*.cpp text eol=lf
+*.hpp text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+*.toml text eol=lf
+*.md text eol=lf
+Makefile text eol=lf
+Dockerfile text eol=lf
+.dockerignore text eol=lf

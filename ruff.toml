@@ -1,0 +1,6 @@
+# Lint settings for the Python files (tests and tools).
+target-version = "py38"
+line-length = 100
+
+[lint]
+select = ["E", "F", "W", "B"]

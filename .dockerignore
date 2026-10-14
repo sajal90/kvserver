@@ -1,0 +1,9 @@
+build/
+.git/
+.github/
+tests/
+tools/
+docs/
+__pycache__/
+.ruff_cache/
+*.md
